@@ -1,0 +1,29 @@
+## Local regtest profile with PostgreSQL wallet state.
+## Run `docker compose up -d`, then `cargo run --features postgres -- -c ./local.postgres.toml`.
+## `RGB_NODE_DB_URL` overrides `database.url`.
+
+[api]
+cors_domain = "*"
+listen_address = "0.0.0.0"
+port = 34000
+enable_cors = true
+
+[wallet]
+data_dir = ".doomws/rgb"
+
+network = "Regtest"
+
+btc_rpc_address = "127.0.0.1:18443"
+btc_rpc_password = "dev"
+btc_rpc_user = "dev"
+
+indexer_address = "tcp://127.0.0.1:50001"
+proxy_address = [
+  "rpc://127.0.0.1:3000/json-rpc"
+]
+
+# `<schema_prefix><first 16 hex of sha256(network, sorted xpubs)>`; `data_dir` keeps artifacts.
+[wallet.database]
+backend = "postgres"
+url = "postgres://rgb:rgb@127.0.0.1:55432/rgbwallet"
+schema_prefix = "wallet_"

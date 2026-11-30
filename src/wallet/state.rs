@@ -1,9 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use rgb_lib::wallet::{
-    Balance, BtcBalance, DatabaseType, IndexerConfig, IndexerProtocol, Online, OnlineOptions,
-    ReceiveData, RgbWalletOpsOffline, RgbWalletOpsOnline, SinglesigKeys, Wallet, WalletData,
-    check_indexer_url,
+    Balance, BtcBalance, IndexerConfig, IndexerProtocol, Online, OnlineOptions, ReceiveData,
+    RgbWalletOpsOffline, RgbWalletOpsOnline, SinglesigKeys, Wallet, WalletData, check_indexer_url,
 };
 
 use super::Config;
@@ -102,11 +101,16 @@ impl RgbWalletState {
 
         let read_only = keys.mnemonic.is_none();
         let master_fingerprint = keys.master_fingerprint.clone();
+        #[cfg(feature = "postgres")]
+        let database_type =
+            config.database_type(&keys.account_xpub_colored, &keys.account_xpub_vanilla)?;
+        #[cfg(not(feature = "postgres"))]
+        let database_type = rgb_lib::wallet::DatabaseType::Sqlite;
         let mut wallet = Wallet::new(
             WalletData {
                 data_dir,
                 bitcoin_network: config.net(),
-                database_type: DatabaseType::Sqlite,
+                database_type,
                 address_reuse_vanilla: false,
                 address_reuse_colored_auto: false,
                 max_allocations_per_utxo: max_allocations_per_utxo.unwrap_or(5),

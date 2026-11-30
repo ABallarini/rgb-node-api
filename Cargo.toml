@@ -12,7 +12,7 @@ resolver = "3"
 # different revisions — the wallet descriptors they derive must match exactly
 # or client-side signatures will not validate server-side.
 [workspace.dependencies]
-rgb-lib = { git = "https://github.com/RGB-Tools/rgb-lib", branch = "master", default-features = false, features = ["electrum", "esplora"] }
+rgb-lib = { git = "https://github.com/ABallarini/rgb-lib", rev = "c3040fe0fe426011b88211f7c2e8ad0590c6d3bc", default-features = false, features = ["electrum", "esplora"] }
 
 [dependencies]
 actix = "0.13.5"
@@ -44,10 +44,18 @@ tokio-util = { version = "0.7.10", default-features = false, features = [
   "full",
 ] }
 toml = "0.9.6"
+# only for the `postgres` feature: the health check and schema naming
+sea-orm = { version = "2.0.4", optional = true, default-features = false, features = [
+  "runtime-tokio-rustls",
+  "sqlx-postgres",
+] }
+sha2 = { version = "0.11", optional = true }
 
 [features]
 default = []
 # Full wallets: keys stay in the node and it signs. /wallet/init, /send, /burn,
 # /inflate, /sendbtc and /createutxos. Private deployments only.
 server-signing = []
+# Store wallet state in PostgreSQL schemas instead of SQLite files.
+postgres = ["rgb-lib/postgres", "dep:sea-orm", "dep:sha2"]
 

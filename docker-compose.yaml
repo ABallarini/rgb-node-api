@@ -39,3 +39,19 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     restart: always
+
+  # Optional PostgreSQL backend; one schema per wallet.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rgb
+      POSTGRES_PASSWORD: rgb
+      POSTGRES_DB: rgbwallet
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: always
+
+volumes:
+  postgres-data:
