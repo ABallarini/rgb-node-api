@@ -102,8 +102,14 @@ impl ApiService for WalletSrv {
     }
 }
 
-async fn healthcheck() -> impl actix_web::Responder {
-    actix_web::HttpResponse::Ok().finish()
+async fn healthcheck(ctx: Data<WalletCtx>) -> impl actix_web::Responder {
+    match ctx.database_ping().await {
+        Ok(()) => actix_web::HttpResponse::Ok().finish(),
+        Err(e) => {
+            log::error!("healthcheck: database unreachable: {e:#}");
+            actix_web::HttpResponse::ServiceUnavailable().finish()
+        }
+    }
 }
 
 async fn version() -> impl actix_web::Responder {

@@ -33,6 +33,7 @@ async fn main() -> anyhow::Result<()> {
     // Fail fast on a BFA opt-in without an EVM RPC, instead of on the first
     // wallet registration.
     cfg.wallet.supported_schemas()?;
+    cfg.wallet.check_database().map_err(anyhow::Error::msg)?;
     cfg.wallet
         .check_server_signing()
         .map_err(anyhow::Error::msg)?;

@@ -81,6 +81,29 @@ Wallets are not configured in the file — they are registered at runtime via
 `POST /wallet/register` with the `xpub-van`, `xpub-col`, and `master-fingerprint`
 headers.
 
+#### PostgreSQL wallet state (optional)
+
+A build with `--features postgres` can keep wallet state in PostgreSQL instead
+of SQLite files. One schema per wallet, named
+`<schema_prefix><first 16 hex of sha256(network, sorted xpubs)>`; `data_dir` is
+still used for media, consignments and operation data, so keep it on a persistent volume.
+
+```toml
+[wallet.database]
+backend = "postgres"                                # "sqlite" (default) | "postgres"
+url = "postgres://rgb:rgb@127.0.0.1:55432/rgbwallet" # RGB_NODE_DB_URL overrides it
+schema_prefix = "wallet_"
+```
+
+`docker compose up -d` starts a matching PostgreSQL (`127.0.0.1:55432`,
+user/password `rgb`) and `local.postgres.toml` is an example profile. The
+health check runs `SELECT 1` and returns `503` when the database is unreachable.
+
+Limitations: `data_dir` is not optional; one active writer per wallet (a
+second registration of the same wallet is refused while the first is open);
+`/wallet/backup` is not available for Postgres wallets, use
+`pg_dump -n <schema>`.
+
 ## API Reference
 
 Swagger UI is available at `/_swagger`; the OpenAPI specification is at

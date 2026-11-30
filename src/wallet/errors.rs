@@ -152,6 +152,14 @@ pub fn classify(err: &Error) -> ErrorClass {
         // A watch-only wallet cannot sign: use the begin/end routes.
         | Error::WatchOnly => ErrorClass::Unsupported,
 
+        // -- PostgreSQL backend ------------------------------------------------
+        #[cfg(feature = "postgres")]
+        Error::InvalidPostgresConfig { .. } => ErrorClass::Internal,
+        #[cfg(feature = "postgres")]
+        Error::WalletInUse { .. } => ErrorClass::Conflict,
+        #[cfg(feature = "postgres")]
+        Error::DatabaseBackupNotSupported => ErrorClass::Unsupported,
+
         // -- a dependency is down or unreachable -----------------------------
         Error::CannotEstimateFees
         | Error::FailedBdkSync { .. }

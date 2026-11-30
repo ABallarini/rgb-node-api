@@ -4,6 +4,42 @@ use serde_valid::toml::FromTomlStr;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// Wallet state backend.
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DatabaseBackend {
+    /// One SQLite file per wallet under `data_dir`
+    #[default]
+    Sqlite,
+    /// A PostgreSQL schema per wallet
+    Postgres,
+}
+
+fn default_schema_prefix() -> String {
+    "wallet_".to_string()
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct DatabaseConfig {
+    #[serde(default)]
+    pub backend: DatabaseBackend,
+    /// `RGB_NODE_DB_URL` overrides it
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default = "default_schema_prefix")]
+    pub schema_prefix: String,
+}
+
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            backend: DatabaseBackend::Sqlite,
+            url: None,
+            schema_prefix: default_schema_prefix(),
+        }
+    }
+}
+
 /// A secret that prints as `<redacted>`, so it cannot reach a log by accident.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(transparent)]
@@ -52,6 +88,9 @@ pub struct Config {
     /// `allow_server_signing` is set.
     #[serde(default)]
     pub server_signing_token: Option<SecretString>,
+    /// Wallet state backend.
+    #[serde(default)]
+    pub database: DatabaseConfig,
 }
 
 impl Config {
@@ -136,6 +175,83 @@ impl Config {
         )]))
     }
 
+    /// Validate the database settings at startup.
+    pub fn check_database(&self) -> Result<(), String> {
+        match self.database.backend {
+            DatabaseBackend::Sqlite => Ok(()),
+            DatabaseBackend::Postgres => {
+                #[cfg(not(feature = "postgres"))]
+                {
+                    Err("database.backend is postgres, but this build has no postgres support (build with --features postgres)".into())
+                }
+                #[cfg(feature = "postgres")]
+                {
+                    if self.database_url().is_none() {
+                        return Err("database.backend is postgres but database.url is empty".into());
+                    }
+                    if !self
+                        .database
+                        .schema_prefix
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        return Err("database.schema_prefix must be alphanumeric or '_'".into());
+                    }
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// The connection string; `RGB_NODE_DB_URL` wins over the config file.
+    pub fn database_url(&self) -> Option<String> {
+        std::env::var("RGB_NODE_DB_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty())
+            .or_else(|| self.database.url.clone())
+    }
+
+    #[cfg(feature = "postgres")]
+    pub fn database_type(
+        &self,
+        xpub_colored: &str,
+        xpub_vanilla: &str,
+    ) -> Result<rgb_lib::wallet::DatabaseType, rgb_lib::Error> {
+        use rgb_lib::wallet::{DatabaseType, PostgresConfig};
+        match self.database.backend {
+            DatabaseBackend::Sqlite => Ok(DatabaseType::Sqlite),
+            DatabaseBackend::Postgres => {
+                let url =
+                    self.database_url()
+                        .ok_or_else(|| rgb_lib::Error::InvalidPostgresConfig {
+                            details: "database.url is empty".into(),
+                        })?;
+                Ok(DatabaseType::Postgres(PostgresConfig {
+                    url,
+                    schema: self.wallet_schema(xpub_colored, xpub_vanilla),
+                }))
+            }
+        }
+    }
+
+    /// Hash of the network and sorted xpubs: deterministic, and no key material in the name.
+    #[cfg(feature = "postgres")]
+    pub fn wallet_schema(&self, xpub_colored: &str, xpub_vanilla: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let mut xpubs = [xpub_colored, xpub_vanilla];
+        xpubs.sort_unstable();
+        let mut hasher = Sha256::new();
+        hasher.update(self.network.to_ascii_lowercase().as_bytes());
+        for xpub in xpubs {
+            hasher.update(xpub.as_bytes());
+        }
+        format!(
+            "{}{}",
+            self.database.schema_prefix,
+            hex::encode(&hasher.finalize()[..8])
+        )
+    }
+
     pub fn datadir(&self) -> String {
         let mut data_dir = Path::new(&self.data_dir).to_path_buf();
 
@@ -161,6 +277,7 @@ impl Config {
         let contents = std::fs::read_to_string(path)?;
         let config: Config = Config::from_toml_str(&contents)?;
         config.supported_schemas()?;
+        config.check_database().map_err(anyhow::Error::msg)?;
 
         Ok(config)
     }
@@ -290,5 +407,47 @@ mod tests {
         );
         cfg.network = "mainnet".into();
         assert_eq!(cfg.supported_schemas().unwrap(), vec![AssetSchema::Nia]);
+    }
+
+    #[test]
+    fn postgres_backend_needs_a_url() {
+        let cfg = Config {
+            network: "regtest".into(),
+            database: DatabaseConfig {
+                backend: DatabaseBackend::Postgres,
+                url: None,
+                schema_prefix: "wallet_".into(),
+            },
+            ..Default::default()
+        };
+        // reports the missing build support without the feature, the missing URL with it
+        assert!(cfg.check_database().is_err());
+    }
+
+    #[test]
+    #[cfg(feature = "postgres")]
+    fn wallet_schema_is_stable_and_key_free() {
+        let cfg = Config {
+            network: "regtest".into(),
+            database: DatabaseConfig {
+                backend: DatabaseBackend::Postgres,
+                url: Some("postgres://rgb:rgb@localhost/rgbwallet".into()),
+                schema_prefix: "wallet_".into(),
+            },
+            ..Default::default()
+        };
+        let schema = cfg.wallet_schema("xpub-colored", "xpub-vanilla");
+        assert_eq!(schema, cfg.wallet_schema("xpub-vanilla", "xpub-colored"));
+        assert_eq!(schema.len(), "wallet_".len() + 16);
+        assert!(!schema.contains("xpub"));
+        assert_ne!(
+            schema,
+            Config {
+                network: "signet".into(),
+                ..cfg.clone()
+            }
+            .wallet_schema("xpub-colored", "xpub-vanilla")
+        );
+        assert!(cfg.check_database().is_ok());
     }
 }

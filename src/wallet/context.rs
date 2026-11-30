@@ -33,6 +33,23 @@ impl WalletCtx {
         }
     }
 
+    /// Ping the configured database.
+    pub async fn database_ping(&self) -> anyhow::Result<()> {
+        #[cfg(feature = "postgres")]
+        if self.cfg.database.backend == super::DatabaseBackend::Postgres {
+            use sea_orm::ConnectionTrait;
+            let url = self
+                .cfg
+                .database_url()
+                .ok_or_else(|| anyhow::anyhow!("database.url is empty"))?;
+            let connection = sea_orm::Database::connect(url).await?;
+            connection.execute_unprepared("SELECT 1").await?;
+            connection.close().await?;
+            return Ok(());
+        }
+        Ok(())
+    }
+
     pub async fn refresh_task(self, cancel: CancellationToken) {
         loop {
             let _ = self.handle.send((None, WalletCmd::Refresh {})).await;

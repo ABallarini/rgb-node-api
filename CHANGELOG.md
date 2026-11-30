@@ -31,6 +31,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Optional PostgreSQL wallet state in a `postgres` feature build. Configure
+  `[wallet.database]` (`backend = "postgres"`, `url`, `schema_prefix`), or set
+  `RGB_NODE_DB_URL`. Each wallet gets a schema named from a hash of the network
+  and its xpubs; `data_dir` remains the artifact volume. The health check runs
+  `SELECT 1` and returns `503` when the database is unreachable. One writer per
+  wallet; `/wallet/backup` is refused for Postgres wallets (use `pg_dump -n`).
+  `docker-compose.yaml` and `local.postgres.toml` cover the local stack.
 - Optional full-wallet mode for private deployments, in a separate build
   (`--features server-signing`). It is off unless `allow_server_signing = true`
   and `server_signing_token` (16+ characters) is set. `POST /wallet/init` makes
